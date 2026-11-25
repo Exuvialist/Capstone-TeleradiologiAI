@@ -1,13 +1,18 @@
 Model/bonecancer/archive.zip
 .venv/
 .env*
+!backend/.env.example
 __pycache__/
 *.pyc
 *.pyo
 *.pyd
 .pytest_cache/
+model/
+Pneumonia/dataset
 
 # Database lokal & berkas upload tidak masuk repo
 *.db
 backend/uploads/images/*
 !backend/uploads/images/.gitkeep
+backend/uploads/drafts/*
+!backend/uploads/drafts/.gitkeep
