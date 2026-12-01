@@ -6,21 +6,20 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# Dependensi sistem minimal untuk Pillow dan psycopg2
+# Dependensi sistem minimal untuk psycopg2
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libpq5 \
     && rm -rf /var/lib/apt/lists/*
 
-# Install PyTorch CPU terlebih dahulu agar pip tidak mengunduh wheel CUDA (~2.5 GB)
+# Install dependensi ringan berbasis ONNX Runtime (~160 MB RAM total)
 COPY backend/requirements.txt /app/backend/requirements.txt
-RUN pip install --no-cache-dir torch torchvision --index-url https://download.pytorch.org/whl/cpu && \
-    pip install --no-cache-dir -r /app/backend/requirements.txt
+RUN pip install --no-cache-dir -r /app/backend/requirements.txt
 
-# Salin backend dan hanya aset inferensi model (bukan dataset)
+# Salin backend dan hanya aset inferensi ONNX model (bukan .pt maupun dataset)
 COPY backend /app/backend
-COPY Model/braintumor/brain_tumor_model.pt Model/braintumor/brain_tumor_model_metadata.json Model/braintumor/predictor.py /app/Model/braintumor/
-COPY Model/bonecancer/bone_cancer_model.pt Model/bonecancer/bone_cancer_model_metadata.json Model/bonecancer/predictor.py /app/Model/bonecancer/
-COPY Model/lungpneumonia/pneumonia_model.pt Model/lungpneumonia/pneumonia_model_metadata.json Model/lungpneumonia/predictor.py /app/Model/lungpneumonia/
+COPY Model/braintumor/brain_tumor_model.onnx Model/braintumor/brain_tumor_model_metadata.json Model/braintumor/predictor.py /app/Model/braintumor/
+COPY Model/bonecancer/bone_cancer_model.onnx Model/bonecancer/bone_cancer_model_metadata.json Model/bonecancer/predictor.py /app/Model/bonecancer/
+COPY Model/lungpneumonia/pneumonia_model.onnx Model/lungpneumonia/pneumonia_model_metadata.json Model/lungpneumonia/predictor.py /app/Model/lungpneumonia/
 
 RUN mkdir -p /app/backend/uploads/images /app/backend/uploads/drafts
 

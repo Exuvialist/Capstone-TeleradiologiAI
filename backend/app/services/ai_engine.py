@@ -14,15 +14,15 @@ from app.models.examination import Examination
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent.parent
 
 BRAIN_TUMOR_DIR = REPO_ROOT / "Model" / "braintumor"
-BRAIN_TUMOR_MODEL_PATH = BRAIN_TUMOR_DIR / "brain_tumor_model.pt"
+BRAIN_TUMOR_MODEL_PATH = BRAIN_TUMOR_DIR / "brain_tumor_model.onnx"
 BRAIN_TUMOR_META_PATH = BRAIN_TUMOR_DIR / "brain_tumor_model_metadata.json"
 
 BONE_CANCER_DIR = REPO_ROOT / "Model" / "bonecancer"
-BONE_CANCER_MODEL_PATH = BONE_CANCER_DIR / "bone_cancer_model.pt"
+BONE_CANCER_MODEL_PATH = BONE_CANCER_DIR / "bone_cancer_model.onnx"
 BONE_CANCER_META_PATH = BONE_CANCER_DIR / "bone_cancer_model_metadata.json"
 
 PNEUMONIA_DIR = REPO_ROOT / "Model" / "lungpneumonia"
-PNEUMONIA_MODEL_PATH = PNEUMONIA_DIR / "pneumonia_model.pt"
+PNEUMONIA_MODEL_PATH = PNEUMONIA_DIR / "pneumonia_model.onnx"
 PNEUMONIA_META_PATH = PNEUMONIA_DIR / "pneumonia_model_metadata.json"
 
 # Batas jumlah model yang disimpan di RAM secara bersamaan (default 1 agar aman di server 512MB RAM).

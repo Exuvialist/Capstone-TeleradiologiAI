@@ -19,6 +19,7 @@ backend/uploads/drafts/*
 
 # Jangan bawa dataset mentah atau script training ke image production
 Model/**/archive.zip
+Model/**/*.pt
 Model/**/train
 Model/**/train.py
 Model/**/valid

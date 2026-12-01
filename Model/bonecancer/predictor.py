@@ -4,42 +4,28 @@ import time
 from pathlib import Path
 from typing import Any, Dict, Union
 
+import numpy as np
+import onnxruntime as ort
 from PIL import Image
-import torch
-import torch.nn as nn
-from torchvision import models, transforms
 
 DEFAULT_CLASSES = ["Cancer", "Normal"]
-IMAGENET_MEAN = [0.485, 0.456, 0.406]
-IMAGENET_STD = [0.229, 0.224, 0.225]
+IMAGENET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
+IMAGENET_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
 
 
-class BoneCancerModel(nn.Module):
-    """EfficientNet-B0 classifier untuk deteksi Kanker Tulang."""
-
-    def __init__(self, num_classes: int = 2, dropout_rate: float = 0.4):
-        super().__init__()
-        self.backbone = models.efficientnet_b0(weights=None)
-        in_features = self.backbone.classifier[1].in_features
-        self.backbone.classifier = nn.Sequential(
-            nn.Dropout(p=dropout_rate),
-            nn.Linear(in_features, 256),
-            nn.BatchNorm1d(256),
-            nn.ReLU(),
-            nn.Dropout(p=dropout_rate),
-            nn.Linear(256, num_classes),
-        )
-
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        return self.backbone(x)
+def _create_ort_session(model_path: Path) -> ort.InferenceSession:
+    opts = ort.SessionOptions()
+    opts.intra_op_num_threads = 1
+    opts.inter_op_num_threads = 1
+    opts.enable_cpu_mem_arena = False
+    opts.enable_mem_pattern = False
+    return ort.InferenceSession(str(model_path), sess_options=opts, providers=["CPUExecutionProvider"])
 
 
 class BoneCancerPredictor:
-    """Inference engine PyTorch untuk screening X-Ray Kanker Tulang."""
+    """Inference engine ONNX Runtime untuk screening X-Ray Kanker Tulang."""
 
     def __init__(self, model_path: Path, metadata_path: Path):
-        self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-
         if metadata_path.exists():
             with open(metadata_path, "r", encoding="utf-8") as f:
                 metadata = json.load(f)
@@ -50,37 +36,34 @@ class BoneCancerPredictor:
         self.classes = metadata.get("classes", DEFAULT_CLASSES)
         self.threshold = float(metadata.get("screening_threshold", 0.50))
         self.version = metadata.get("version", "1.0.0")
-        input_size = tuple(metadata.get("input_size", [224, 224]))
+        input_size = metadata.get("input_size", [224, 224])
+        self.height = int(input_size[0])
+        self.width = int(input_size[1])
         norm = metadata.get("normalization", {})
-        mean = norm.get("mean", IMAGENET_MEAN)
-        std = norm.get("std", IMAGENET_STD)
+        self.mean = np.array(norm.get("mean", IMAGENET_MEAN), dtype=np.float32)
+        self.std = np.array(norm.get("std", IMAGENET_STD), dtype=np.float32)
 
-        self.model = BoneCancerModel(num_classes=len(self.classes)).to(self.device)
-        checkpoint = torch.load(model_path, map_location=self.device, weights_only=False)
-        state_dict = checkpoint["model_state_dict"] if isinstance(checkpoint, dict) and "model_state_dict" in checkpoint else checkpoint
-        self.model.load_state_dict(state_dict)
-        self.model.eval()
+        self.session = _create_ort_session(model_path)
+        self.input_name = self.session.get_inputs()[0].name
 
-        self.transform = transforms.Compose([
-            transforms.Resize((int(input_size[0]), int(input_size[1]))),
-            transforms.ToTensor(),
-            transforms.Normalize(mean=mean, std=std),
-        ])
+    def _preprocess(self, image_input: Union[str, Path, bytes]) -> np.ndarray:
+        if isinstance(image_input, (str, Path)):
+            with Image.open(image_input) as img:
+                rgb = img.convert("RGB").resize((self.width, self.height), Image.BILINEAR)
+        else:
+            with Image.open(io.BytesIO(image_input)) as img:
+                rgb = img.convert("RGB").resize((self.width, self.height), Image.BILINEAR)
+
+        arr = np.asarray(rgb, dtype=np.float32) / 255.0
+        arr = (arr - self.mean) / self.std
+        return np.transpose(arr, (2, 0, 1))[None, ...].astype(np.float32)
 
     def predict(self, image_input: Union[str, Path, bytes]) -> Dict[str, Any]:
         t0 = time.perf_counter()
-
-        if isinstance(image_input, (str, Path)):
-            with Image.open(image_input) as img:
-                rgb = img.convert("RGB")
-        else:
-            with Image.open(io.BytesIO(image_input)) as img:
-                rgb = img.convert("RGB")
-
-        tensor = self.transform(rgb).unsqueeze(0).to(self.device)
-        with torch.no_grad():
-            logits = self.model(tensor)
-            probs = torch.softmax(logits, dim=1).squeeze(0).cpu().tolist()
+        x = self._preprocess(image_input)
+        logits = self.session.run(None, {self.input_name: x})[0][0]
+        exp = np.exp(logits - np.max(logits))
+        probs = (exp / np.sum(exp)).tolist()
 
         class_probs = {c: float(probs[i]) for i, c in enumerate(self.classes)}
         p_cancer = class_probs.get("Cancer", float(probs[0]))
