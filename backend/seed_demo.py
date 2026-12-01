@@ -1,5 +1,5 @@
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from PIL import Image, ImageDraw
 
 from app.core.database import SessionLocal, Base, engine
@@ -9,6 +9,7 @@ from app.models.user import User
 from app.models.examination import Examination
 from app.models.ai_prediction import AIPrediction
 from app.models.verification import Verification
+from app.models.draft import Draft
 from app.models.enums import (
     UserRole,
     DiseaseType,
@@ -35,9 +36,7 @@ def create_sample_image(folder_name: str, file_name: str, label_text: str) -> st
 
 
 def seed():
-    print("--- [SEEDING DATABASE TELERADIOLOGI AI (4 TABEL)] ---")
-    # Seeder menghapus semua data. Schema dibuat oleh Alembic (`alembic upgrade head`),
-    # bukan di sini. Untuk keamanan, hanya boleh dijalankan di environment development.
+    print("--- [SEEDING DATABASE TELERADIOLOGI AI (5 TABEL)] ---")
     if settings.ENVIRONMENT != "development":
         raise RuntimeError("Seeder hanya boleh dijalankan saat ENVIRONMENT=development")
     Base.metadata.drop_all(bind=engine)
@@ -47,35 +46,34 @@ def seed():
     default_pw_hash = hash_password("password123")
 
     # 1. SEED TABEL USERS (faskes & radiologist)
-    # Akun Faskes
     faskes = User(
         name="Puskesmas Daerah 3T",
         email="faskes@puskesmas.id",
         password_hash=default_pw_hash,
-        role=UserRole.faskes
+        role=UserRole.faskes,
+        experience_years=0,
     )
 
-    # 3 Akun Radiologis untuk mendemonstrasikan Load Balancing
-    # dr. Andi: beban awal 2 antrean aktif
     dr_andi = User(
         name="dr. Andi Pratama, Sp.Rad",
         email="andi@radiologi.id",
         password_hash=default_pw_hash,
-        role=UserRole.radiologist
+        role=UserRole.radiologist,
+        experience_years=8,
     )
-    # dr. Budi: beban awal 1 antrean aktif
     dr_budi = User(
         name="dr. Budi Santoso, Sp.Rad",
         email="budi@radiologi.id",
         password_hash=default_pw_hash,
-        role=UserRole.radiologist
+        role=UserRole.radiologist,
+        experience_years=5,
     )
-    # dr. Citra: beban awal 0 antrean aktif (TARGET AUTOMATIC LOAD BALANCING)
     dr_citra = User(
         name="dr. Citra Lestari, Sp.Rad",
         email="citra@radiologi.id",
         password_hash=default_pw_hash,
-        role=UserRole.radiologist
+        role=UserRole.radiologist,
+        experience_years=3,
     )
 
     db.add_all([faskes, dr_andi, dr_budi, dr_citra])
@@ -99,14 +97,22 @@ def seed():
     now = datetime.now(timezone.utc)
 
     # 3. SEED TABEL EXAMINATIONS, AI_PREDICTIONS, & VERIFICATIONS
-    # Kasus 1: Bone Cancer -> Ditugaskan ke dr_andi (status: analyzed / pending antrean)
+    # Kasus 1: Bone Cancer -> Ditugaskan manual ke dr_andi (status: analyzed / antrean)
     e1 = Examination(
         uploaded_by=faskes.id,
         assigned_radiologist_id=dr_andi.id,
         disease_type=DiseaseType.bone_cancer,
+        medical_record_no="RM-10101",
+        patient_name="Raka Pratama",
+        birth_date="1998-04-12",
+        gender="Laki-Laki",
+        symptoms="Nyeri tulang femur kanan menetap sejak 3 minggu terakhir disertai pembengkakan lokal.",
+        assignment_mode="manual",
         image_path=img_bone,
+        image_paths=[img_bone],
         status=ExaminationStatus.analyzed,
-        assigned_at=now
+        created_at=now - timedelta(days=2),
+        assigned_at=now - timedelta(days=2),
     )
     db.add(e1); db.flush()
     db.add(AIPrediction(
@@ -117,14 +123,22 @@ def seed():
         inference_ms=640
     ))
 
-    # Kasus 2: Pneumonia -> Ditugaskan ke dr_andi (status: analyzed / pending antrean ke-2)
+    # Kasus 2: Pneumonia -> Ditugaskan otomatis ke dr_andi (status: analyzed / antrean ke-2)
     e2 = Examination(
         uploaded_by=faskes.id,
         assigned_radiologist_id=dr_andi.id,
         disease_type=DiseaseType.pneumonia,
+        medical_record_no="RM-10102",
+        patient_name="Siti Aminah",
+        birth_date="1985-08-21",
+        gender="Perempuan",
+        symptoms="Sesak napas sejak 4 hari, batuk berdahak purulen, demam 38.6C, SpO2 94%.",
+        assignment_mode="automatic",
         image_path=img_lung,
+        image_paths=[img_lung],
         status=ExaminationStatus.analyzed,
-        assigned_at=now
+        created_at=now - timedelta(days=1),
+        assigned_at=now - timedelta(days=1),
     )
     db.add(e2); db.flush()
     db.add(AIPrediction(
@@ -135,14 +149,22 @@ def seed():
         inference_ms=510
     ))
 
-    # Kasus 3: Brain Tumor -> Ditugaskan ke dr_budi (status: analyzed / pending antrean ke-1)
+    # Kasus 3: Brain Tumor -> Ditugaskan ke dr_budi (status: analyzed / antrean)
     e3 = Examination(
         uploaded_by=faskes.id,
         assigned_radiologist_id=dr_budi.id,
         disease_type=DiseaseType.brain_tumor,
+        medical_record_no="RM-10103",
+        patient_name="Budi Santoso",
+        birth_date="1974-11-03",
+        gender="Laki-Laki",
+        symptoms="Sakit kepala kronis memberat di pagi hari disertai mual muntah proyektil.",
+        assignment_mode="manual",
         image_path=img_brain,
+        image_paths=[img_brain],
         status=ExaminationStatus.analyzed,
-        assigned_at=now
+        created_at=now - timedelta(days=1),
+        assigned_at=now - timedelta(days=1),
     )
     db.add(e3); db.flush()
     db.add(AIPrediction(
@@ -158,9 +180,17 @@ def seed():
         uploaded_by=faskes.id,
         assigned_radiologist_id=dr_budi.id,
         disease_type=DiseaseType.bone_cancer,
+        medical_record_no="RM-10104",
+        patient_name="Nabila Putri",
+        birth_date="2002-02-14",
+        gender="Perempuan",
+        symptoms="Benjolan keras pada lutut kiri setelah cedera ringan, nyeri malam hari.",
+        assignment_mode="manual",
         image_path=img_bone,
+        image_paths=[img_bone],
         status=ExaminationStatus.verified,
-        assigned_at=now
+        created_at=now - timedelta(days=3),
+        assigned_at=now - timedelta(days=3),
     )
     db.add(e4); db.flush()
     db.add(AIPrediction(
@@ -175,17 +205,26 @@ def seed():
         radiologist_id=dr_budi.id,
         decision=VerificationDecision.accept,
         final_result=PredictionResult.positive,
-        notes="Gambaran osteolitik agresif pada metafisis distal femur. Setuju dengan prediksi AI."
+        notes="Gambaran osteolitik agresif pada metafisis distal femur. Setuju dengan prediksi AI.",
+        verified_at=now - timedelta(days=2),
     ))
 
-    # Kasus 5: Pneumonia -> Sudah di-finalize oleh Faskes (status: finalized)
+    # Kasus 5: Pneumonia -> Sudah di-finalize oleh Faskes (status: finalized, dr_citra)
     e5 = Examination(
         uploaded_by=faskes.id,
         assigned_radiologist_id=dr_citra.id,
         disease_type=DiseaseType.pneumonia,
+        medical_record_no="RM-10105",
+        patient_name="Agus Setiawan",
+        birth_date="1968-07-09",
+        gender="Laki-Laki",
+        symptoms="Demam tinggi 5 hari, ronkhi basah kasar di kedua basal paru.",
+        assignment_mode="automatic",
         image_path=img_lung,
+        image_paths=[img_lung],
         status=ExaminationStatus.finalized,
-        assigned_at=now
+        created_at=now,
+        assigned_at=now,
     )
     db.add(e5); db.flush()
     db.add(AIPrediction(
@@ -200,7 +239,49 @@ def seed():
         radiologist_id=dr_citra.id,
         decision=VerificationDecision.accept,
         final_result=PredictionResult.positive,
-        notes="Infiltrat paru bilateral sesuai pneumonia lobaris aktif."
+        notes="Infiltrat paru bilateral sesuai pneumonia lobaris aktif.",
+        verified_at=now,
+    ))
+
+    # Kasus 6: Pneumonia -> Baru selesai AI, belum di-assign (state Desktop-4 di UI)
+    e6 = Examination(
+        uploaded_by=faskes.id,
+        assigned_radiologist_id=None,
+        disease_type=DiseaseType.pneumonia,
+        medical_record_no="RM-10106",
+        patient_name="Dewi Lestari",
+        birth_date="1995-09-30",
+        gender="Perempuan",
+        symptoms="Batuk kering 1 minggu disertai nyeri dada pleuritik ringan.",
+        assignment_mode=None,
+        image_path=img_lung,
+        image_paths=[img_lung],
+        status=ExaminationStatus.analyzed,
+        created_at=now,
+        assigned_at=None,
+    )
+    db.add(e6); db.flush()
+    db.add(AIPrediction(
+        examination_id=e6.id,
+        model_version="resnet50-v1.0",
+        predicted_result=PredictionResult.negative,
+        probability=0.8920,
+        inference_ms=460
+    ))
+
+    # 4. SEED TABEL DRAFTS (contoh draft Faskes)
+    db.add(Draft(
+        created_by=faskes.id,
+        disease_type=DiseaseType.pneumonia,
+        medical_record_no="RM-10199",
+        patient_name="Fajar Nugroho",
+        birth_day="15",
+        birth_month="06",
+        birth_year="1992",
+        gender="Laki-Laki",
+        symptoms="Demam ringan 2 hari, menunggu foto thoraks PA ulang.",
+        files_meta=[],
+        saved_at=now - timedelta(hours=3),
     ))
 
     db.commit()

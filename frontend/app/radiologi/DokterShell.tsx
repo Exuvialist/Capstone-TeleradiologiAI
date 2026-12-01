@@ -6,7 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { ChevronUp, Home, Loader, LogOut, Package, Search } from "lucide-react";
 import { logout } from "@/app/login/actions";
 import { useToast } from "@/components/ToastProvider";
-import { exams } from "@/data/mock";
+import { useRadiologistExams } from "@/components/VerificationProvider";
 import { examLabel } from "./format";
 
 // Sidebar + topbar for the Dokter Radiologi pages (ported from Grace's DokterShell).
@@ -26,6 +26,7 @@ function readNameCookie() {
 const noSubscribe = () => () => {};
 
 function Crumbs({ pathname }: { pathname: string }) {
+  const exams = useRadiologistExams();
   const detail = pathname.match(/^\/radiologi\/antrean\/([^/]+)/);
   if (detail) {
     const id = decodeURIComponent(detail[1]);

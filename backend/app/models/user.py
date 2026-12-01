@@ -13,6 +13,7 @@ class User(Base):
     email = Column(String(100), unique=True, nullable=False, index=True)
     password_hash = Column(String(255), nullable=False)
     role = Column(SQLEnum(UserRole), nullable=False)
+    experience_years = Column(Integer, nullable=False, default=1)
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
     # Relasi
@@ -29,4 +30,9 @@ class User(Base):
     verifications = relationship(
         "Verification",
         back_populates="radiologist"
+    )
+    drafts = relationship(
+        "Draft",
+        back_populates="creator",
+        cascade="all, delete-orphan"
     )

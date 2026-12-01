@@ -5,18 +5,12 @@ import { redirect } from "next/navigation";
 
 type Role = "faskes" | "radiologi";
 
-// Accounts live in the dev server's memory until the backend exists: the two dummy accounts, plus any
-// made on /daftar (lost when `npm run dev` restarts). Replace these checks with calls to the backend.
-const accounts: { username: string; password: string; role: Role; name: string }[] = [
-  { username: "faskes3t", password: "faskes123", role: "faskes", name: "Faskes 3T" },
-  { username: "drshinyu", password: "dokter123", role: "radiologi", name: "Dr. Shinyu" },
-];
-
+const BACKEND_URL = process.env.BACKEND_URL ?? "http://127.0.0.1:8000";
 const text = (value: FormDataEntryValue | null) => String(value ?? "").trim();
 
-// "session" = role (httpOnly, read by proxy.ts); "name" and "username" = shown in the sidebar's profile menu.
-async function startSession(role: Role, name: string, username: string) {
+async function startSession(accessToken: string, role: Role, name: string, username: string) {
   const store = await cookies();
+  store.set("access_token", accessToken, { httpOnly: true, sameSite: "lax", path: "/" });
   store.set("session", role, { httpOnly: true, sameSite: "lax", path: "/" });
   store.set("name", name, { sameSite: "lax", path: "/" });
   store.set("username", username, { sameSite: "lax", path: "/" });
@@ -25,9 +19,31 @@ async function startSession(role: Role, name: string, username: string) {
 
 export async function login(_state: { error: string; username: string } | undefined, formData: FormData) {
   const username = text(formData.get("username")).toLowerCase();
-  const account = accounts.find((a) => a.username === username && a.password === formData.get("password"));
-  if (!account) return { error: "Username atau kata sandi salah", username };
-  await startSession(account.role, account.name, account.username);
+  const password = String(formData.get("password") ?? "");
+
+  if (!username || !password) {
+    return { error: "Username/email dan kata sandi wajib diisi", username };
+  }
+
+  let res: Response;
+  try {
+    res = await fetch(`${BACKEND_URL}/api/v1/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: username, password }),
+      cache: "no-store",
+    });
+  } catch {
+    return { error: "Tidak dapat terhubung ke server backend.", username };
+  }
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    return { error: typeof data.detail === "string" ? data.detail : "Username atau kata sandi salah", username };
+  }
+
+  const role: Role = data.role === "radiologist" ? "radiologi" : "faskes";
+  await startSession(data.access_token, role, data.name || username, data.email || username);
 }
 
 type RegisterState = { error: string; name: string; username: string } | undefined;
@@ -41,16 +57,32 @@ export async function register(_state: RegisterState, formData: FormData): Promi
 
   if (!name || !username || !password) return fail("Lengkapi semua isian");
   if (role !== "faskes" && role !== "radiologi") return fail("Pilih role");
-  if (/\s/.test(username)) return fail("Username tidak boleh pakai spasi");
-  if (accounts.some((a) => a.username === username)) return fail("Username sudah dipakai");
+  if (/\s/.test(username)) return fail("Username/email tidak boleh pakai spasi");
   if (password !== formData.get("confirm")) return fail("Kata sandi tidak sama");
 
-  accounts.push({ username, password, role, name });
+  let res: Response;
+  try {
+    res = await fetch(`${BACKEND_URL}/api/v1/auth/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, email: username, role, password }),
+      cache: "no-store",
+    });
+  } catch {
+    return fail("Tidak dapat terhubung ke server backend.");
+  }
+
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    return fail(typeof data.detail === "string" ? data.detail : "Registrasi gagal");
+  }
+
   redirect("/login");
 }
 
 export async function logout() {
   const store = await cookies();
+  store.delete("access_token");
   store.delete("session");
   store.delete("name");
   store.delete("username");

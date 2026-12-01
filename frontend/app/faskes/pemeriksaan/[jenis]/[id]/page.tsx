@@ -1,25 +1,28 @@
+import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import PageShell from "@/components/PageShell";
-import { exams, examTypes } from "@/data/mock";
+import { examTypes } from "@/data/mock";
+import { fetchExamDetail } from "@/lib/api";
 import DetailView from "./DetailView";
 
-// Reads the exam from the URL; all pages are pre-built, so blocking is fine (no loading design yet).
 export const instant = false;
 
-// Pre-builds every dummy exam of this type (PN-0123, PN-0124, …).
-export function generateStaticParams({ params }: { params: { jenis: string } }) {
-  return exams.filter((e) => e.type === params.jenis).map((e) => ({ id: e.id }));
+async function DetailContent({ jenis, id, examLabel }: { jenis: string; id: string; examLabel: string }) {
+  const exam = await fetchExamDetail(id);
+  if (!exam || exam.type !== jenis) notFound();
+  return <DetailView exam={exam} examLabel={examLabel} href={`/faskes/pemeriksaan/${jenis}/${exam.id}`} />;
 }
 
 export default async function DetailPage({ params }: PageProps<"/faskes/pemeriksaan/[jenis]/[id]">) {
   const { jenis, id } = await params;
   const type = examTypes.find((t) => t.slug === jenis);
-  const exam = exams.find((e) => e.id === id && e.type === jenis);
-  if (!type || !exam) notFound();
+  if (!type) notFound();
 
   return (
     <PageShell crumbs={["Detail Pemeriksaan", type.label, `#${id}`]}>
-      <DetailView exam={exam} examLabel={type.label} href={`/faskes/pemeriksaan/${jenis}/${id}`} />
+      <Suspense fallback={<p className="py-6 text-neutral-400">Memuat detail pemeriksaan...</p>}>
+        <DetailContent jenis={jenis} id={id} examLabel={type.label} />
+      </Suspense>
     </PageShell>
   );
 }

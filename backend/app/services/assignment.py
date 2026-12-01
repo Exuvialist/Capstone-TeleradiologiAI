@@ -78,6 +78,7 @@ def assign_examination(
         )
 
     examination.assigned_radiologist_id = target_radiologist.id
+    examination.assignment_mode = mode.lower()
     examination.assigned_at = datetime.now(timezone.utc)
     db.commit()
     db.refresh(examination)

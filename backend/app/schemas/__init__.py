@@ -1,13 +1,16 @@
-from app.schemas.auth import LoginRequest, TokenResponse, UserOut
+from app.schemas.auth import LoginRequest, RegisterRequest, TokenResponse, UserOut, RadiologistOut
 from app.schemas.ai import AIPredictionOut
 from app.schemas.verification import VerificationCreate, VerificationOut
 from app.schemas.examination import ExaminationAssignRequest, ExaminationListItem, ExaminationDetailOut
 from app.schemas.dashboard import StatsResponse, DoctorWorkload
+from app.schemas.draft import DraftFileMeta, DraftOut
 
 __all__ = [
     "LoginRequest",
+    "RegisterRequest",
     "TokenResponse",
     "UserOut",
+    "RadiologistOut",
     "AIPredictionOut",
     "VerificationCreate",
     "VerificationOut",
@@ -16,4 +19,6 @@ __all__ = [
     "ExaminationDetailOut",
     "StatsResponse",
     "DoctorWorkload",
+    "DraftFileMeta",
+    "DraftOut",
 ]

@@ -5,16 +5,14 @@ import { Fragment, useState } from "react";
 import { ChevronDown, Download } from "react-feather";
 import ExamChart, { type Period } from "@/components/ExamChart";
 import ExamTable from "@/components/ExamTable";
-import { useRadiologistExams } from "@/components/VerificationProvider";
-import { examTypes, exams, type Exam } from "@/data/mock";
+import { examTypes, type Exam } from "@/data/mock";
 
-// Dashboards and the Statistika tab. Figma: Desktop-12 163:737 (Faskes), Desktop-17 228:681 (Radiologi), Desktop-8 132:438 (Statistika).
-// Everything (chart, numbers, table) follows the picked date range, counted by the date the exam came in.
-type Props = { variant: "faskes" | "radiologi" } | { variant: "statistika"; jenis: string };
+type Props =
+  | { variant: "faskes" | "radiologi"; exams: Exam[]; initialTo: string }
+  | { variant: "statistika"; jenis: string; exams: Exam[]; initialTo: string };
 
 const months = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
 
-// Dates are "YYYY-MM-DD" strings.
 const shift = (date: string, days: number) => {
   const d = new Date(`${date}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + days);
@@ -27,7 +25,6 @@ const monthsBack = (date: string, count: number) => {
 };
 const dayMonth = (date: string) => `${+date.slice(8)} ${months[+date.slice(5, 7) - 1]}`;
 
-// "13–19 Okt 2026", "13 Sep – 19 Okt 2026", "13 Des 2025 – 19 Jan 2026"
 function rangeLabel(from: string, to: string) {
   const end = `${dayMonth(to)} ${to.slice(0, 4)}`;
   if (from === to) return end;
@@ -36,14 +33,12 @@ function rangeLabel(from: string, to: string) {
   return `${+from.slice(8)}–${end}`;
 }
 
-// Each button groups the bars and resets the range to end on the "Sampai" date.
 const periods = {
   Harian: { unit: "hari", keyLength: 10, from: (to: string) => shift(to, -6) },
   Bulanan: { unit: "bulan", keyLength: 7, from: (to: string) => monthsBack(to, 11) },
   Tahunan: { unit: "tahun", keyLength: 4, from: (to: string) => `${+to.slice(0, 4) - 4}-01-01` },
 };
 
-// Chart x-axis label for a day ("13 Okt"), month ("Okt '26", short so 12 months fit) or year ("2026") key.
 const keyLabel = (key: string) => {
   const [y, m, d] = key.split("-");
   return d ? dayMonth(key) : m ? `${months[+m - 1]} '${y.slice(2)}` : y;
@@ -53,20 +48,17 @@ const latest = (rows: Exam[]) =>
   [...rows].sort((a, b) => (b.verifiedAt ?? b.submittedAt).localeCompare(a.verifiedAt ?? a.submittedAt)).slice(0, 5);
 
 export default function Analytics(props: Props) {
-  // Default: the dummy data's last week. Switch to today once the backend is in.
-  const [range, setRange] = useState({ from: "2026-10-13", to: "2026-10-19" });
+  const [range, setRange] = useState({ from: shift(props.initialTo, -6), to: props.initialTo });
   const [period, setPeriod] = useState<Period>("Harian");
   const [open, setOpen] = useState(false);
-  const radiologistExams = useRadiologistExams();
 
   const type = props.variant === "statistika" ? examTypes.find((t) => t.slug === props.jenis)! : null;
-  const types = type ? [type] : [...examTypes].reverse(); // Figma order: Tumor Otak, Kanker Tulang, Pneumonia
-  const mine = props.variant === "radiologi" ? radiologistExams : exams.filter((e) => !type || e.type === type.slug);
+  const types = type ? [type] : [...examTypes].reverse();
+  const mine = props.exams.filter((e) => !type || e.type === type.slug);
   const inRange = mine.filter((e) => e.submittedAt >= range.from && e.submittedAt <= range.to);
   const verified = inRange.filter((e) => e.verifiedAt);
   const queued = inRange.filter((e) => !e.verifiedAt);
 
-  // One chart item per day / month / year in the range
   const { unit, keyLength } = periods[period];
   const keys: string[] = [];
   for (let d = range.from; d <= range.to; d = shift(d, 1)) {
@@ -120,7 +112,7 @@ export default function Analytics(props: Props) {
     URL.revokeObjectURL(link.href);
   };
 
-  const Title = type ? "h2" : "h1"; // Statistika already has the exam name as its h1
+  const Title = type ? "h2" : "h1";
 
   return (
     <>
@@ -132,7 +124,6 @@ export default function Analytics(props: Props) {
               {rangeLabel(range.from, range.to)}
               <ChevronDown className="size-5" />
             </button>
-            {/* Same light-blue style as the sort menu */}
             {open && (
               <div className="absolute top-full right-0 z-10 mt-1 flex w-max flex-col gap-1 rounded-sm border border-primary-200 bg-primary-100 p-1">
                 {(["from", "to"] as const).map((end) => (
@@ -142,7 +133,7 @@ export default function Analytics(props: Props) {
                       type="date"
                       value={range[end]}
                       min={end === "to" ? range.from : undefined}
-                      max={end === "from" ? range.to : "9999-12-31"} // a 4-digit max year keeps both inputs the same width
+                      max={end === "from" ? range.to : "9999-12-31"}
                       onChange={(e) => e.target.value && setRange({ ...range, [end]: e.target.value })}
                       className="rounded-md border border-neutral-400 bg-neutral-100 p-[7px]"
                     />
@@ -157,7 +148,6 @@ export default function Analytics(props: Props) {
         </div>
       </div>
 
-      {/* Side by side from 896px of content, stacked below */}
       <div className="mt-2.5 flex flex-col gap-2 @4xl:flex-row">
         <ExamChart
           title={type ? "Jumlah Pemeriksaan" : "Total Pemeriksaan"}
@@ -185,7 +175,6 @@ export default function Analytics(props: Props) {
             );
             return (
               <Fragment key={s.label}>
-                {/* -mb-px: Figma's divider takes no height */}
                 {i > 0 && <div className="-mb-px h-px bg-neutral-300" />}
                 {s.href ? (
                   <Link href={s.href} className="flex flex-col gap-4">

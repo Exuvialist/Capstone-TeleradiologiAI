@@ -1,12 +1,17 @@
+import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import ExamTable from "@/components/ExamTable";
 import ExamTabs from "@/components/ExamTabs";
 import PageShell from "@/components/PageShell";
-import { exams, examTypes } from "@/data/mock";
+import { examTypes } from "@/data/mock";
+import { fetchFaskesExams } from "@/lib/api";
 
-// Figma Desktop-10 149:3832
-// Reads the exam type from the URL; all pages are pre-built, so blocking is fine (no loading design yet).
 export const instant = false;
+
+async function TerverifikasiContent({ slug }: { slug: string }) {
+  const exams = await fetchFaskesExams(slug);
+  return <ExamTable rows={exams.filter((e) => e.verifiedAt)} pageSize={10} tools="sort" />;
+}
 
 export default async function TerverifikasiPage({ params }: PageProps<"/faskes/pemeriksaan/[jenis]/terverifikasi">) {
   const { jenis } = await params;
@@ -16,7 +21,9 @@ export default async function TerverifikasiPage({ params }: PageProps<"/faskes/p
   return (
     <PageShell crumbs={["Detail Pemeriksaan", `${exam.label} - Terverifikasi`]}>
       <ExamTabs exam={exam} active="terverifikasi" />
-      <ExamTable rows={exams.filter((e) => e.type === exam.slug && e.verifiedAt)} pageSize={10} tools="sort" />
+      <Suspense fallback={<p className="py-6 text-neutral-400">Memuat daftar terverifikasi...</p>}>
+        <TerverifikasiContent slug={exam.slug} />
+      </Suspense>
     </PageShell>
   );
 }

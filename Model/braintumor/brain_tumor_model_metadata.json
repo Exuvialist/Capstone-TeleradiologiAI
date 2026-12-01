@@ -1,0 +1,73 @@
+{
+  "model_name": "resnet18",
+  "version": "1.0.0",
+  "framework": "PyTorch",
+  "pytorch_version": "2.8.0",
+  "input_size": [
+    224,
+    224
+  ],
+  "channels": 3,
+  "classes": [
+    "glioma",
+    "meningioma",
+    "notumor",
+    "pituitary"
+  ],
+  "screening_threshold": 0.5,
+  "normalization": {
+    "mean": [
+      0.485,
+      0.456,
+      0.406
+    ],
+    "std": [
+      0.229,
+      0.224,
+      0.225
+    ]
+  },
+  "training_dataset": "Epic and CSCR hospital Dataset (Deduplicated, 10,892 unique images, zero leakage)",
+  "external_validation_dataset": "archive (6) (2,048 unique unseen benchmark images)",
+  "validation_metrics": {
+    "accuracy": 0.9651
+  },
+  "test_metrics": {
+    "accuracy": 0.9621,
+    "macro_precision": 0.9578,
+    "macro_recall": 0.9643,
+    "macro_specificity": 0.9878,
+    "macro_f1": 0.9603,
+    "macro_roc_auc": 0.9954,
+    "binary_screening": {
+      "accuracy": 0.9841,
+      "sensitivity": 0.9818,
+      "specificity": 0.9937,
+      "precision": 0.9985,
+      "f1": 0.9901,
+      "roc_auc": 0.9961
+    },
+    "average_inference_latency_ms": 3.31
+  },
+  "external_validation_metrics": {
+    "accuracy": 0.9702,
+    "macro_precision": 0.9693,
+    "macro_recall": 0.9592,
+    "macro_specificity": 0.9895,
+    "macro_f1": 0.9639,
+    "macro_roc_auc": 0.9967,
+    "binary_screening": {
+      "sensitivity": 0.9873,
+      "specificity": 0.9965,
+      "precision": 0.9974,
+      "f1": 0.9923,
+      "roc_auc": 0.9997
+    },
+    "average_inference_latency_ms": 3.35
+  },
+  "inference_benchmark_ms": {
+    "mean_batch_ms": 3.31,
+    "target_sla_sec": 10.0
+  },
+  "intended_use": "Adjunctive AI Screening Suggestion for Teleradiology Platform. Non-diagnostic. Requires Radiologist Verification."
+}

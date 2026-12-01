@@ -22,8 +22,8 @@ export default function RegisterForm() {
         <input name="name" required autoComplete="name" placeholder="Nama" defaultValue={state?.name} className={field} />
       </label>
       <label className="flex flex-col gap-1">
-        <span className={label}>Username</span>
-        <input name="username" required autoComplete="username" placeholder="Username" defaultValue={state?.username} className={field} />
+        <span className={label}>Email / Username</span>
+        <input name="username" required autoComplete="username" placeholder="Email atau Username" defaultValue={state?.username} className={field} />
       </label>
       <div className="flex flex-col gap-1">
         <span className={label}>Role</span>

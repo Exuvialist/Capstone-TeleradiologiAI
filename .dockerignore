@@ -1,0 +1,27 @@
+.git
+.gitignore
+.venv
+.venv*
+frontend
+Pneumonia
+**/*.ipynb
+**/__pycache__
+**/*.py[cod]
+.pytest_cache
+backend/.env
+backend/.env.*
+!backend/.env.example
+backend/*.db
+backend/uploads/images/*
+!backend/uploads/images/.gitkeep
+backend/uploads/drafts/*
+!backend/uploads/drafts/.gitkeep
+
+# Jangan bawa dataset mentah atau script training ke image production
+Model/**/archive.zip
+Model/**/train
+Model/**/train.py
+Model/**/valid
+Model/**/test
+Model/**/dataset
+Model/**/chest_xray

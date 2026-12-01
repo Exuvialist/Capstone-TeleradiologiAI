@@ -12,9 +12,9 @@ export default function LoginForm() {
   return (
     <form action={action} className="flex flex-col gap-3">
       <label className="flex flex-col gap-1">
-        <span className={label}>Username</span>
+        <span className={label}>Email / Username</span>
         {/* keeps the typed username after a wrong password */}
-        <input name="username" required autoComplete="username" placeholder="Username" defaultValue={state?.username} className={field} />
+        <input name="username" required autoComplete="username" placeholder="Email atau Username" defaultValue={state?.username} className={field} />
       </label>
       <label className="flex flex-col gap-1">
         <span className={label}>Kata Sandi</span>

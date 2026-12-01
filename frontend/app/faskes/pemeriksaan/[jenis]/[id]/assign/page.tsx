@@ -1,25 +1,28 @@
+import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import PageShell from "@/components/PageShell";
-import { exams, examTypes } from "@/data/mock";
+import { examTypes } from "@/data/mock";
+import { fetchExamDetail, fetchRadiologists } from "@/lib/api";
 import AssignView from "./AssignView";
 
-// Reads the exam from the URL; all pages are pre-built, so blocking is fine (no loading design yet).
 export const instant = false;
 
-export function generateStaticParams({ params }: { params: { jenis: string } }) {
-  return exams.filter((e) => e.type === params.jenis).map((e) => ({ id: e.id }));
+async function AssignContent({ jenis, id, examLabel }: { jenis: string; id: string; examLabel: string }) {
+  const [exam, radiologists] = await Promise.all([fetchExamDetail(id), fetchRadiologists()]);
+  if (!exam || exam.type !== jenis) notFound();
+  return <AssignView exam={exam} examLabel={examLabel} detailHref={`/faskes/pemeriksaan/${jenis}/${exam.id}`} radiologists={radiologists} />;
 }
 
-// Figma Desktop-11 161:494
 export default async function AssignPage({ params }: PageProps<"/faskes/pemeriksaan/[jenis]/[id]/assign">) {
   const { jenis, id } = await params;
   const type = examTypes.find((t) => t.slug === jenis);
-  const exam = exams.find((e) => e.id === id && e.type === jenis);
-  if (!type || !exam) notFound();
+  if (!type) notFound();
 
   return (
     <PageShell crumbs={["Detail Pemeriksaan", type.label, `#${id}`]}>
-      <AssignView exam={exam} examLabel={type.label} detailHref={`/faskes/pemeriksaan/${jenis}/${id}`} />
+      <Suspense fallback={<p className="py-6 text-neutral-400">Memuat daftar dokter radiologi...</p>}>
+        <AssignContent jenis={jenis} id={id} examLabel={type.label} />
+      </Suspense>
     </PageShell>
   );
 }

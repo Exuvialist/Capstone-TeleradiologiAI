@@ -1,6 +1,6 @@
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app.core.database import get_db
 from app.api.v1.deps import require_role
@@ -10,9 +10,10 @@ from app.models.verification import Verification
 from app.models.enums import UserRole, ExaminationStatus
 from app.schemas.examination import ExaminationListItem, ExaminationDetailOut
 from app.schemas.verification import VerificationCreate
-from app.api.v1.examinations import serialize_examination
+from app.api.v1.examinations import serialize_examination, serialize_examination_list_item
 
 router = APIRouter(prefix="/radiologist", tags=["Portal Dokter Radiologi"])
+
 
 @router.get("/worklist", response_model=List[ExaminationListItem])
 def get_radiologist_worklist(
@@ -24,32 +25,22 @@ def get_radiologist_worklist(
     Tampilan tabel antrean kerja dokter radiologi:
     Mengambil daftar pemeriksaan yang ditugaskan ke dokter yang sedang login.
     """
-    query = db.query(Examination).filter(
-        Examination.assigned_radiologist_id == current_user.id
+    query = (
+        db.query(Examination)
+        .options(
+            joinedload(Examination.uploader),
+            joinedload(Examination.assigned_radiologist),
+            joinedload(Examination.ai_prediction),
+            joinedload(Examination.verification),
+        )
+        .filter(Examination.assigned_radiologist_id == current_user.id)
     )
 
     if status_filter:
         query = query.filter(Examination.status == status_filter)
 
     exams = query.order_by(Examination.created_at.asc()).all()
-
-    items = []
-    for e in exams:
-        items.append(ExaminationListItem(
-            id=e.id,
-            disease_type=e.disease_type,
-            image_path=f"/uploads/{e.image_path}",
-            status=e.status,
-            uploaded_by=e.uploaded_by,
-            uploader_name=e.uploader.name if e.uploader else None,
-            assigned_radiologist_id=e.assigned_radiologist_id,
-            assigned_radiologist_name=current_user.name,
-            predicted_result=e.ai_prediction.predicted_result if e.ai_prediction else None,
-            final_result=e.verification.final_result if e.verification else None,
-            created_at=e.created_at,
-            assigned_at=e.assigned_at
-        ))
-    return items
+    return [serialize_examination_list_item(e) for e in exams]
 
 
 @router.post("/examinations/{examination_id}/verify", response_model=ExaminationDetailOut)

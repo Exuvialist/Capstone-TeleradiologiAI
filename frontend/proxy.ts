@@ -1,11 +1,11 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-// Sends visitors to the right place using the "session" cookie set at login (app/login/actions.ts):
-// not logged in → /login (or /daftar); logged in → only their own role's pages.
-// This is only a quick check for the screens: the backend must still check the user on every API call.
+// Sends visitors to the right place using the "session" and "access_token" cookies set at login (app/login/actions.ts):
+// not logged in -> /login (or /daftar); logged in -> only their own role's pages.
 export function proxy(request: NextRequest) {
   const value = request.cookies.get("session")?.value;
-  const role = value === "faskes" || value === "radiologi" ? value : null;
+  const hasToken = Boolean(request.cookies.get("access_token")?.value);
+  const role = hasToken && (value === "faskes" || value === "radiologi") ? value : null;
   const { pathname } = request.nextUrl;
   const home = new URL(role ? `/${role}/dashboard` : "/login", request.url);
 

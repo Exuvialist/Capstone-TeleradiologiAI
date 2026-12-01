@@ -8,29 +8,65 @@ import Button from "@/components/Button";
 import { InfoBox, InfoRow } from "@/components/InfoBox";
 import Modal from "@/components/Modal";
 import SearchSort from "@/components/SearchSort";
-import { radiologists, type Exam } from "@/data/mock";
-
-// Figma Desktop-11 161:494: pick a radiologist, then go back to the detail page (Desktop-15).
-type Doctor = (typeof radiologists)[number];
+import type { Exam } from "@/data/mock";
+import { parseExamId, type RadiologistOption } from "@/lib/mappers";
 
 const sorts = [
-  { label: "Kasus paling sedikit", compare: (a: Doctor, b: Doctor) => a.pending - b.pending },
-  { label: "Pengalaman terlama", compare: (a: Doctor, b: Doctor) => b.experience - a.experience },
-  { label: "Nama A–Z", compare: (a: Doctor, b: Doctor) => a.name.localeCompare(b.name) },
+  { label: "Kasus paling sedikit", compare: (a: RadiologistOption, b: RadiologistOption) => a.pending - b.pending },
+  { label: "Pengalaman terlama", compare: (a: RadiologistOption, b: RadiologistOption) => b.experience - a.experience },
+  { label: "Nama A–Z", compare: (a: RadiologistOption, b: RadiologistOption) => a.name.localeCompare(b.name) },
 ];
 
 const filled = "rounded-md border border-primary-300 bg-primary-100 p-[7px]";
 
-export default function AssignView({ exam, examLabel, detailHref }: { exam: Exam; examLabel: string; detailHref: string }) {
+export default function AssignView({
+  exam,
+  examLabel,
+  detailHref,
+  radiologists,
+}: {
+  exam: Exam;
+  examLabel: string;
+  detailHref: string;
+  radiologists: RadiologistOption[];
+}) {
   const router = useRouter();
   const { assign } = useAssignments();
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState(0);
-  const [confirming, setConfirming] = useState<string | null>(null); // doctor name waiting for confirmation
+  const [confirming, setConfirming] = useState<RadiologistOption | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  const doctors = radiologists
+  const doctors = [...radiologists]
     .filter((d) => d.name.toLowerCase().includes(query.toLowerCase()))
     .sort(sorts[sort].compare);
+
+  const handleConfirm = async () => {
+    if (!confirming) return;
+    setError(null);
+    setSubmitting(true);
+    try {
+      const numericId = parseExamId(exam.id);
+      const res = await fetch(`/api/backend/examinations/${numericId}/assign`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: "manual", radiologist_id: confirming.id }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(typeof body.detail === "string" ? body.detail : "Gagal melakukan Manual Assignment");
+      }
+      assign(exam.id, confirming.name);
+      setConfirming(null);
+      router.push(detailHref);
+      router.refresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Gagal menugaskan dokter");
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   return (
     <>
@@ -71,7 +107,7 @@ export default function AssignView({ exam, examLabel, detailHref }: { exam: Exam
 
       <div className="grid grid-cols-1 gap-[19px] @xl:grid-cols-2 @4xl:grid-cols-3">
         {doctors.map((doctor) => (
-          <div key={doctor.name} className="flex h-[192px] flex-col items-end justify-between rounded-lg border border-neutral-300 p-3">
+          <div key={doctor.id} className="flex h-[192px] flex-col items-end justify-between rounded-lg border border-neutral-300 p-3">
             <div className="flex w-full flex-col gap-3">
               <span className="text-b2 font-bold">{doctor.name}</span>
               <div className="-mb-px h-px bg-neutral-300" />
@@ -86,33 +122,30 @@ export default function AssignView({ exam, examLabel, detailHref }: { exam: Exam
                 </span>
               </div>
             </div>
-            <Button variant="neutral" onClick={() => setConfirming(doctor.name)}>
+            <Button variant="neutral" onClick={() => setConfirming(doctor)}>
               Assign
             </Button>
           </div>
         ))}
       </div>
 
-      {/* Confirm before assigning */}
       {confirming && (
-        <Modal title="Konfirmasi Assignment" onClose={() => setConfirming(null)}>
+        <Modal title="Konfirmasi Assignment" onClose={() => !submitting && setConfirming(null)}>
           <p>
             Assign kasus <span className="font-bold">#{exam.id}</span> ({exam.patientName}) ke{" "}
-            <span className="font-bold">{confirming}</span>?
+            <span className="font-bold">{confirming.name}</span>?
           </p>
+          {error && (
+            <p role="alert" className="text-b4 font-bold text-red-200">
+              {error}
+            </p>
+          )}
           <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={() => setConfirming(null)}>
+            <Button variant="outline" disabled={submitting} onClick={() => setConfirming(null)}>
               Batal
             </Button>
-            <Button
-              variant="neutral"
-              onClick={() => {
-                assign(exam.id, confirming);
-                setConfirming(null); // pages stay mounted in the background, so close it before leaving
-                router.push(detailHref);
-              }}
-            >
-              Assign
+            <Button variant="neutral" disabled={submitting} onClick={handleConfirm}>
+              {submitting ? "Menugaskan..." : "Assign"}
             </Button>
           </div>
         </Modal>

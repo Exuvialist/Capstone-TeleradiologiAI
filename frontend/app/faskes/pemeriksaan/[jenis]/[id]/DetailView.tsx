@@ -1,21 +1,26 @@
 "use client";
 
+import { useRouter } from "next/navigation";
+import { useState } from "react";
 import { useAssignments } from "@/components/AssignmentProvider";
 import BackButton from "@/components/BackButton";
 import Button from "@/components/Button";
 import ImageViewer from "@/components/ImageViewer";
 import { InfoBox, InfoRow } from "@/components/InfoBox";
 import type { Exam } from "@/data/mock";
+import { parseExamId } from "@/lib/mappers";
 
-// Figma: Desktop-4 125:12044 (AI result), Desktop-6 127:13135 (auto-assigned),
-// Desktop-15 166:4682 (assigned to a radiologist), Desktop-14 166:4367 (verified).
 const filled = "rounded-md border border-primary-300 bg-primary-100 p-[7px]";
 const label = "text-b4 font-bold";
 const panel = "rounded-lg border border-neutral-300 p-3";
 
 export default function DetailView({ exam, examLabel, href }: { exam: Exam; examLabel: string; href: string }) {
+  const router = useRouter();
   const { assignments, assign } = useAssignments();
-  const assigned = assignments[exam.id]; // made in this browser, overrides the dummy data
+  const [assigning, setAssigning] = useState(false);
+  const [assignError, setAssignError] = useState<string | null>(null);
+
+  const assigned = assignments[exam.id];
   const radiologist = assigned ? assigned.radiologist : exam.radiologist;
   const autoAssigned = assigned ? assigned.radiologist === null : exam.autoAssigned;
   const state = exam.verifiedAt ? "verified" : radiologist ? "assigned" : autoAssigned ? "auto" : "ai";
@@ -23,6 +28,29 @@ export default function DetailView({ exam, examLabel, href }: { exam: Exam; exam
   const result = (positive: boolean) => (positive ? examLabel : `Bukan ${examLabel}`);
   const ai = `${result(exam.aiPositive)} | ${exam.aiScore}%`;
   const [year, month, day] = exam.birthDate.split("-");
+
+  const handleAutoAssign = async () => {
+    setAssignError(null);
+    setAssigning(true);
+    try {
+      const numericId = parseExamId(exam.id);
+      const res = await fetch(`/api/backend/examinations/${numericId}/assign`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: "automatic" }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(typeof body.detail === "string" ? body.detail : "Gagal melakukan Automatic Assignment");
+      }
+      assign(exam.id, null);
+      router.refresh();
+    } catch (e) {
+      setAssignError(e instanceof Error ? e.message : "Gagal melakukan penugasan otomatis");
+    } finally {
+      setAssigning(false);
+    }
+  };
 
   return (
     <div className="flex min-h-[calc(100vh-104px)] flex-col">
@@ -112,9 +140,14 @@ export default function DetailView({ exam, examLabel, href }: { exam: Exam; exam
         </section>
       </div>
 
+      {assignError && (
+        <p role="alert" className="mt-3 text-right text-b4 font-bold text-red-200">
+          {assignError}
+        </p>
+      )}
+
       {state === "verified" && (
         <div className="sticky bottom-5 mt-auto flex justify-end gap-[9px] pt-5">
-          {/* Opens the printable report (save it as PDF from the print window) */}
           <Button variant="neutral" href={`${href}/laporan`} className="flex-1 justify-center @md:w-[188px] @md:flex-none">
             Export Laporan
           </Button>
@@ -125,8 +158,8 @@ export default function DetailView({ exam, examLabel, href }: { exam: Exam; exam
           <Button variant="outline" href={`${href}/assign`} className="flex-1 justify-center @md:w-[188px] @md:flex-none">
             Manual Assignment
           </Button>
-          <Button variant="neutral" onClick={() => assign(exam.id, null)} className="flex-1 justify-center @md:w-[188px] @md:flex-none">
-            Automatic Assignment
+          <Button variant="neutral" disabled={assigning} onClick={handleAutoAssign} className="flex-1 justify-center @md:w-[188px] @md:flex-none">
+            {assigning ? "Menugaskan..." : "Automatic Assignment"}
           </Button>
         </div>
       )}

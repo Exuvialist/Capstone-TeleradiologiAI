@@ -6,15 +6,13 @@ import { useRouter } from "next/navigation";
 import { ArrowLeft, ArrowRight, ChevronLeft, Download, Minus, Plus } from "lucide-react";
 import { useRadiologistExams, useVerification } from "@/components/VerificationProvider";
 import { useToast } from "@/components/ToastProvider";
-import { aiText, formatBirthDate, formatDate, todayYmd, verdictLabel } from "../../format";
-
-// Verifikasi kasus (ported from Grace's RadiologVerifikasi): patient data, image viewer, and the radiologist's decision.
+import { aiText, formatBirthDate, formatDate, verdictLabel } from "../../format";
 
 const label = { fontSize: 12, fontWeight: 700, color: "var(--neutral-400)", marginBottom: 2 } as const;
 
 export default function DokterVerifikasi({ id }: { id: string }) {
   const router = useRouter();
-  const { verify } = useVerification();
+  const { loading, verify } = useVerification();
   const { addToast } = useToast();
   const exam = useRadiologistExams().find((e) => e.id === id);
 
@@ -23,8 +21,16 @@ export default function DokterVerifikasi({ id }: { id: string }) {
   const [alasanMod, setAlasanMod] = useState("");
   const [zoomLevel, setZoomLevel] = useState(100);
   const [imageIdx, setImageIdx] = useState(0);
+  const [submitting, setSubmitting] = useState(false);
 
   if (!exam) {
+    if (loading) {
+      return (
+        <div className="card stack">
+          <p>Memuat data kasus #{id}...</p>
+        </div>
+      );
+    }
     return (
       <div className="card stack">
         <p>Kasus #{id} tidak ditemukan di antrean Anda.</p>
@@ -35,7 +41,7 @@ export default function DokterVerifikasi({ id }: { id: string }) {
     );
   }
 
-  const ai = aiText(exam); // "Pneumonia" or "Bukan Pneumonia"
+  const ai = aiText(exam);
   const image = exam.images[imageIdx] ?? exam.images[0];
 
   const handleSelectChoice = (c: "terima" | "tolak") => {
@@ -49,8 +55,8 @@ export default function DokterVerifikasi({ id }: { id: string }) {
     }
   };
 
-  const handleConfirm = () => {
-    if (!keputusanRad.trim()) {
+  const handleConfirm = async () => {
+    if (!choice || !keputusanRad.trim()) {
       addToast("Lengkapi keputusan radiologi terlebih dahulu", "warning");
       return;
     }
@@ -58,15 +64,24 @@ export default function DokterVerifikasi({ id }: { id: string }) {
       addToast("Lengkapi alasan modifikasi terlebih dahulu", "warning");
       return;
     }
-    // Accepting the AI keeps its answer; rejecting flips it.
     const verdictPositive = choice === "terima" ? exam.aiPositive : !exam.aiPositive;
-    verify(exam.id, {
-      verifiedAt: todayYmd(),
-      verdictPositive,
-      note: alasanMod.trim() || `Hasil AI diterima: ${keputusanRad}`,
-    });
-    addToast(`Kasus #${exam.id} berhasil diverifikasi: ${verdictPositive ? "Terdeteksi" : "Tidak terdeteksi"}.`, "success");
-    router.push("/radiologi/antrean");
+    const notes = alasanMod.trim() || `Hasil AI diterima: ${keputusanRad}`;
+
+    setSubmitting(true);
+    try {
+      await verify(exam.id, {
+        decision: choice === "terima" ? "accept" : "reject",
+        finalResult: verdictPositive,
+        notes,
+      });
+      addToast(`Kasus #${exam.id} berhasil diverifikasi: ${verdictPositive ? "Terdeteksi" : "Tidak terdeteksi"}.`, "success");
+      router.push("/radiologi/antrean");
+      router.refresh();
+    } catch (e) {
+      addToast(e instanceof Error ? e.message : "Gagal menyimpan verifikasi", "warning");
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -77,7 +92,6 @@ export default function DokterVerifikasi({ id }: { id: string }) {
       </Link>
 
       <div className="card detail">
-        {/* Left column: patient data & viewer */}
         <div className="left">
           <div>
             <div style={{ fontSize: 16, fontWeight: 700 }}>Data Pasien</div>
@@ -158,7 +172,6 @@ export default function DokterVerifikasi({ id }: { id: string }) {
           </div>
         </div>
 
-        {/* Right column: decision */}
         <div className="right">
           <div style={{ width: "100%" }}>
             <div style={{ fontSize: 16, fontWeight: 700 }}>Keputusan</div>
@@ -234,8 +247,8 @@ export default function DokterVerifikasi({ id }: { id: string }) {
           </div>
 
           {choice && (
-            <button type="button" className="btn btn-neutral" style={{ width: 188 }} onClick={handleConfirm}>
-              Konfirmasi Keputusan
+            <button type="button" disabled={submitting} className="btn btn-neutral" style={{ width: 188 }} onClick={handleConfirm}>
+              {submitting ? "Menyimpan..." : "Konfirmasi Keputusan"}
             </button>
           )}
         </div>

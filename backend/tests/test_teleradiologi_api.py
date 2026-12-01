@@ -40,6 +40,23 @@ def test_auth_login_invalid():
     })
     assert response.status_code == 401
 
+def test_auth_register_and_login():
+    reg_res = client.post("/api/v1/auth/register", json={
+        "name": "Klinik Baru",
+        "email": "klinikbaru",
+        "role": "faskes",
+        "password": "secret123"
+    })
+    assert reg_res.status_code == 201
+    assert reg_res.json()["email"] == "klinikbaru"
+
+    login_res = client.post("/api/v1/auth/login", json={
+        "email": "klinikbaru",
+        "password": "secret123"
+    })
+    assert login_res.status_code == 200
+    assert login_res.json()["name"] == "Klinik Baru"
+
 def test_list_radiologists():
     login_res = client.post("/api/v1/auth/login", json={
         "email": "faskes@puskesmas.id",
@@ -56,6 +73,38 @@ def test_list_radiologists():
     assert "andi@radiologi.id" in doc_emails
     assert "budi@radiologi.id" in doc_emails
     assert "citra@radiologi.id" in doc_emails
+    assert all("experience_years" in d and "pending_queue_count" in d for d in docs)
+
+def test_drafts_lifecycle():
+    login_res = client.post("/api/v1/auth/login", json={
+        "email": "faskes@puskesmas.id",
+        "password": "password123"
+    })
+    headers = {"Authorization": f"Bearer {login_res.json()['access_token']}"}
+
+    create_res = client.post(
+        "/api/v1/drafts/",
+        headers=headers,
+        data={
+            "disease_type": DiseaseType.pneumonia.value,
+            "medical_record_no": "RM-99901",
+            "patient_name": "Pasien Draft",
+            "birth_day": "01",
+            "birth_month": "05",
+            "birth_year": "2000",
+            "gender": "Perempuan",
+            "symptoms": "Batuk 3 hari",
+        }
+    )
+    assert create_res.status_code == 201
+    draft_id = create_res.json()["id"]
+
+    list_res = client.get("/api/v1/drafts/?disease_type=pneumonia", headers=headers)
+    assert list_res.status_code == 200
+    assert any(d["id"] == draft_id and d["patient_name"] == "Pasien Draft" for d in list_res.json())
+
+    del_res = client.delete(f"/api/v1/drafts/{draft_id}", headers=headers)
+    assert del_res.status_code == 204
 
 def test_end_to_end_flow_examination():
     """
@@ -168,3 +217,102 @@ def test_dashboard_stats():
     assert stats["active_radiologists_count"] == 3
     assert len(stats["doctor_workloads"]) == 3
     assert "bone_cancer" in stats["examinations_by_disease"]
+
+def test_brain_tumor_real_inference():
+    """Menguji endpoint upload + analyze pada brain_tumor memakai model PyTorch ResNet18 nyata."""
+    faskes_login = client.post("/api/v1/auth/login", json={
+        "email": "faskes@puskesmas.id",
+        "password": "password123"
+    })
+    headers = {"Authorization": f"Bearer {faskes_login.json()['access_token']}"}
+
+    img_byte_arr = io.BytesIO()
+    Image.new("RGB", (256, 256), color=(35, 35, 35)).save(img_byte_arr, format="JPEG")
+    img_byte_arr.seek(0)
+
+    upload_res = client.post(
+        "/api/v1/examinations/upload",
+        headers=headers,
+        data={
+            "disease_type": DiseaseType.brain_tumor.value,
+            "medical_record_no": "RM-BT-01",
+            "patient_name": "Pasien MRI Otak",
+        },
+        files={"files": ("mri_test.jpg", img_byte_arr, "image/jpeg")},
+    )
+    assert upload_res.status_code == 201
+    exam_id = upload_res.json()["id"]
+
+    analyze_res = client.post(f"/api/v1/examinations/{exam_id}/analyze", headers=headers)
+    assert analyze_res.status_code == 200
+    ai_pred = analyze_res.json()["ai_prediction"]
+    assert ai_pred is not None
+    assert ai_pred["model_version"] == "resnet18-v1.0.0"
+    assert 0.0 <= ai_pred["probability"] <= 1.0
+    assert ai_pred["inference_ms"] < 10000
+
+def test_bone_cancer_real_inference():
+    """Menguji endpoint upload + analyze pada bone_cancer memakai model EfficientNet-B0 nyata."""
+    faskes_login = client.post("/api/v1/auth/login", json={
+        "email": "faskes@puskesmas.id",
+        "password": "password123"
+    })
+    headers = {"Authorization": f"Bearer {faskes_login.json()['access_token']}"}
+
+    img_byte_arr = io.BytesIO()
+    Image.new("RGB", (256, 256), color=(70, 70, 70)).save(img_byte_arr, format="JPEG")
+    img_byte_arr.seek(0)
+
+    upload_res = client.post(
+        "/api/v1/examinations/upload",
+        headers=headers,
+        data={
+            "disease_type": DiseaseType.bone_cancer.value,
+            "medical_record_no": "RM-BC-01",
+            "patient_name": "Pasien X-Ray Tulang",
+        },
+        files={"files": ("xray_bone_test.jpg", img_byte_arr, "image/jpeg")},
+    )
+    assert upload_res.status_code == 201
+    exam_id = upload_res.json()["id"]
+
+    analyze_res = client.post(f"/api/v1/examinations/{exam_id}/analyze", headers=headers)
+    assert analyze_res.status_code == 200
+    ai_pred = analyze_res.json()["ai_prediction"]
+    assert ai_pred is not None
+    assert ai_pred["model_version"] == "efficientnet_b0-v1.0.0"
+    assert 0.0 <= ai_pred["probability"] <= 1.0
+    assert ai_pred["inference_ms"] < 10000
+
+def test_pneumonia_real_inference():
+    """Menguji endpoint upload + analyze pada pneumonia memakai model ResNet50 nyata."""
+    faskes_login = client.post("/api/v1/auth/login", json={
+        "email": "faskes@puskesmas.id",
+        "password": "password123"
+    })
+    headers = {"Authorization": f"Bearer {faskes_login.json()['access_token']}"}
+
+    img_byte_arr = io.BytesIO()
+    Image.new("RGB", (256, 256), color=(90, 90, 90)).save(img_byte_arr, format="JPEG")
+    img_byte_arr.seek(0)
+
+    upload_res = client.post(
+        "/api/v1/examinations/upload",
+        headers=headers,
+        data={
+            "disease_type": DiseaseType.pneumonia.value,
+            "medical_record_no": "RM-PN-01",
+            "patient_name": "Pasien Chest X-Ray",
+        },
+        files={"files": ("chest_test.jpg", img_byte_arr, "image/jpeg")},
+    )
+    assert upload_res.status_code == 201
+    exam_id = upload_res.json()["id"]
+
+    analyze_res = client.post(f"/api/v1/examinations/{exam_id}/analyze", headers=headers)
+    assert analyze_res.status_code == 200
+    ai_pred = analyze_res.json()["ai_prediction"]
+    assert ai_pred is not None
+    assert ai_pred["model_version"] == "resnet50-v1.0.0"
+    assert 0.0 <= ai_pred["probability"] <= 1.0
+    assert ai_pred["inference_ms"] < 10000

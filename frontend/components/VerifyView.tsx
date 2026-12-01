@@ -31,9 +31,13 @@ export default function VerifyView({ id }: { id: string }) {
   const accepted = decision === null ? null : decision === exam.aiPositive;
   const [year, month, day] = exam.birthDate.split("-");
 
-  const confirm = () => {
-    // Verification date = today (local time, YYYY-MM-DD)
-    verify(exam.id, { verifiedAt: new Date().toLocaleDateString("en-CA"), verdictPositive: decision, note: note.trim() || null });
+  const confirm = async () => {
+    if (decision === null) return;
+    await verify(exam.id, {
+      decision: decision === exam.aiPositive ? "accept" : "reject",
+      finalResult: decision,
+      notes: note.trim() || "-",
+    });
     router.push("/radiologi/antrean");
   };
 

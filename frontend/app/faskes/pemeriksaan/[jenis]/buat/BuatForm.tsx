@@ -1,61 +1,150 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Download, Image as ImageIcon, Info, Trash2, UploadCloud } from "react-feather";
 import Button from "@/components/Button";
 import { useDrafts } from "@/components/DraftProvider";
 import { field, label } from "@/components/fieldStyles";
 import Modal from "@/components/Modal";
+import { formatExamId, type BackendExam } from "@/lib/mappers";
 
-// Figma Desktop-2 124:10896 (empty) and Desktop-3 125:11758 (filled, files uploaded).
-// The values live in DraftProvider, so "Simpan Draft" can save them and a draft can be continued here.
 const panel = "rounded-lg border border-neutral-300 p-3";
 
-type Props = { type: string; detailHref: string; draftsHref: string };
+type Props = { type: string; draftsHref: string };
 
-// "Mulai Analisis" pop-up: a progress bar that fills in 3 seconds (simulated until the backend runs the AI), then calls onDone.
-function AnalysisProgress({ onDone }: { onDone: () => void }) {
-  const [progress, setProgress] = useState(0);
-  const done = useEffectEvent(onDone);
-
-  useEffect(() => {
-    const start = Date.now();
-    const timer = setInterval(() => {
-      const value = Math.min(100, Math.round(((Date.now() - start) / 3000) * 100));
-      setProgress(value);
-      if (value === 100) {
-        clearInterval(timer);
-        done();
-      }
-    }, 50);
-    return () => clearInterval(timer);
-  }, []);
-
+function AnalysisModal({ progress, error, onClose }: { progress: number; error: string | null; onClose: () => void }) {
   return (
-    <Modal title="Menganalisis Citra">
-      <p>AI sedang menganalisis citra pasien. Mohon tunggu.</p>
-      <div className="flex items-center gap-3">
-        <div role="progressbar" aria-valuenow={progress} aria-label="Progres analisis" className="h-2 flex-1 overflow-hidden rounded-full bg-neutral-200">
-          <div className="h-full rounded-full bg-neutral-800" style={{ width: `${progress}%` }} />
-        </div>
-        <span className="w-10 text-right">{progress}%</span>
-      </div>
+    <Modal title={error ? "Analisis Gagal" : "Menganalisis Citra"} onClose={error ? onClose : undefined}>
+      {error ? (
+        <>
+          <p className="text-red-200">{error}</p>
+          <div className="flex justify-end">
+            <Button variant="neutral" onClick={onClose}>
+              Tutup
+            </Button>
+          </div>
+        </>
+      ) : (
+        <>
+          <p>AI sedang menganalisis citra pasien. Mohon tunggu.</p>
+          <div className="flex items-center gap-3">
+            <div role="progressbar" aria-valuenow={progress} aria-label="Progres analisis" className="h-2 flex-1 overflow-hidden rounded-full bg-neutral-200">
+              <div className="h-full rounded-full bg-neutral-800 transition-all duration-200" style={{ width: `${progress}%` }} />
+            </div>
+            <span className="w-10 text-right">{progress}%</span>
+          </div>
+        </>
+      )}
     </Modal>
   );
 }
 
-export default function BuatForm({ type, detailHref, draftsHref }: Props) {
+export default function BuatForm({ type, draftsHref }: Props) {
   const router = useRouter();
   const { form, update, save, discard } = useDrafts(type);
-  const { files } = form;
+  const { files, savedFiles } = form;
   const picker = useRef<HTMLInputElement>(null);
   const [analyzing, setAnalyzing] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [modalError, setModalError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [savingDraft, setSavingDraft] = useState(false);
 
   const addFiles = (list: FileList | null) => {
-    const picked = Array.from(list ?? []); // copy now: the input gets cleared right after
+    const picked = Array.from(list ?? []);
     update({ files: [...files, ...picked] });
+    setFormError(null);
   };
+
+  const handleSaveDraft = async () => {
+    setFormError(null);
+    setSavingDraft(true);
+    try {
+      await save();
+      router.push(draftsHref);
+    } catch (e) {
+      setFormError(e instanceof Error ? e.message : "Gagal menyimpan draft");
+    } finally {
+      setSavingDraft(false);
+    }
+  };
+
+  const handleDiscardDraft = async () => {
+    setFormError(null);
+    await discard(true);
+    router.push(draftsHref);
+  };
+
+  const handleAnalyze = async () => {
+    setFormError(null);
+    const totalFiles = files.length + savedFiles.length;
+    if (totalFiles === 0) {
+      setFormError("Unggah minimal 1 berkas citra medis terlebih dahulu.");
+      return;
+    }
+    if (!form.medicalRecordNo.trim() || !form.patientName.trim()) {
+      setFormError("ID Rekam Medis dan Nama Pasien wajib diisi.");
+      return;
+    }
+
+    const day = form.day.trim().padStart(2, "0") || "01";
+    const month = form.month.trim().padStart(2, "0") || "01";
+    const year = form.year.trim().padStart(4, "20") || "2000";
+    const birthDate = `${year}-${month}-${day}`;
+
+    setModalError(null);
+    setProgress(25);
+    setAnalyzing(true);
+
+    try {
+      const fd = new FormData();
+      const diseaseMap: Record<string, string> = {
+        pneumonia: "pneumonia",
+        "kanker-tulang": "bone_cancer",
+        "tumor-otak": "brain_tumor",
+      };
+      fd.append("disease_type", diseaseMap[type] ?? "pneumonia");
+      fd.append("medical_record_no", form.medicalRecordNo.trim());
+      fd.append("patient_name", form.patientName.trim());
+      fd.append("birth_date", birthDate);
+      fd.append("gender", form.gender ?? "Laki-Laki");
+      fd.append("symptoms", form.symptoms.trim() || "-");
+      if (form.draftId) fd.append("draft_id", form.draftId);
+      if (savedFiles.length > 0) {
+        fd.append("existing_paths_json", JSON.stringify(savedFiles.map((s) => s.path)));
+      }
+      for (const file of files) {
+        fd.append("files", file);
+      }
+
+      const uploadRes = await fetch("/api/backend/examinations/upload", { method: "POST", body: fd });
+      const uploadBody = await uploadRes.json().catch(() => ({}));
+      if (!uploadRes.ok) {
+        throw new Error(typeof uploadBody.detail === "string" ? uploadBody.detail : "Gagal mengunggah citra medis");
+      }
+
+      setProgress(65);
+      const created = uploadBody as BackendExam;
+
+      const analyzeRes = await fetch(`/api/backend/examinations/${created.id}/analyze`, { method: "POST" });
+      const analyzeBody = await analyzeRes.json().catch(() => ({}));
+      if (!analyzeRes.ok) {
+        throw new Error(typeof analyzeBody.detail === "string" ? analyzeBody.detail : "Gagal menjalankan analisis AI");
+      }
+
+      setProgress(100);
+      await discard(false);
+      setAnalyzing(false);
+      const code = formatExamId(created.id, type);
+      router.push(`/faskes/pemeriksaan/${type}/${code}`);
+      router.refresh();
+    } catch (e) {
+      setModalError(e instanceof Error ? e.message : "Terjadi kesalahan saat menganalisis citra");
+    }
+  };
+
+  const hasAnyFile = files.length > 0 || savedFiles.length > 0;
 
   return (
     <>
@@ -137,14 +226,14 @@ export default function BuatForm({ type, detailHref, draftsHref }: Props) {
             ref={picker}
             type="file"
             multiple
-            accept=".txt,.docx,.pdf,.jpeg,.jpg,.xlsx"
+            accept=".txt,.docx,.pdf,.jpeg,.jpg,.png,.bmp,.xlsx"
             hidden
             onChange={(e) => {
               addFiles(e.target.files);
               e.target.value = "";
             }}
           />
-          {files.length === 0 ? (
+          {!hasAnyFile ? (
             <div className={`${panel} flex flex-1`}>
               <div
                 onDragOver={(e) => e.preventDefault()}
@@ -157,7 +246,7 @@ export default function BuatForm({ type, detailHref, draftsHref }: Props) {
                 <UploadCloud className="size-7" />
                 <div>
                   <p className="font-bold">Pilih file atau tarik &amp; lepas di sini</p>
-                  <p className="-mt-0.5">txt, docx, pdf, jpeg, xlsx - Max. 50MB</p>
+                  <p className="-mt-0.5">txt, docx, pdf, jpeg, png, xlsx - Max. 50MB</p>
                 </div>
                 <Button variant="outline" onClick={() => picker.current?.click()}>
                   Cari File
@@ -167,8 +256,34 @@ export default function BuatForm({ type, detailHref, draftsHref }: Props) {
           ) : (
             <div className={`${panel} flex flex-1 flex-col items-end justify-between gap-3`}>
               <ul className="flex w-full flex-col gap-3">
+                {savedFiles.map((sf, i) => (
+                  <li key={`saved-${i}`} className="flex items-center gap-3">
+                    <div className="flex min-w-0 flex-1 items-center justify-between gap-2.5 rounded-md border border-neutral-400 p-[7px]">
+                      <span className="flex min-w-0 items-center gap-2">
+                        <ImageIcon className="size-5 shrink-0" />
+                        <span className="truncate">{sf.name}</span>
+                      </span>
+                      <span className="flex shrink-0 items-center gap-2.5 text-b4">
+                        {Math.round(sf.size / 1024)} KB
+                        {sf.url && (
+                          <a href={sf.url} download={sf.name} aria-label={`Unduh ${sf.name}`}>
+                            <Download className="size-5" />
+                          </a>
+                        )}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      aria-label={`Hapus ${sf.name}`}
+                      onClick={() => update({ savedFiles: savedFiles.filter((_, j) => j !== i) })}
+                      className="cursor-pointer rounded-md border border-red-alpha-10 bg-red-alpha-10 p-[7px] text-red-100"
+                    >
+                      <Trash2 className="size-5" />
+                    </button>
+                  </li>
+                ))}
                 {files.map((file, i) => (
-                  <li key={i} className="flex items-center gap-3">
+                  <li key={`new-${i}`} className="flex items-center gap-3">
                     <div className="flex min-w-0 flex-1 items-center justify-between gap-2.5 rounded-md border border-neutral-400 p-[7px]">
                       <span className="flex min-w-0 items-center gap-2">
                         <ImageIcon className="size-5 shrink-0" />
@@ -198,7 +313,7 @@ export default function BuatForm({ type, detailHref, draftsHref }: Props) {
         </section>
       </div>
 
-      <label className="mt-4.5 mb-[26px] flex flex-col gap-1">
+      <label className="mt-4.5 mb-4 flex flex-col gap-1">
         <span className={label}>Gejala Klinis</span>
         <textarea
           placeholder="Gejala Klinis"
@@ -208,15 +323,17 @@ export default function BuatForm({ type, detailHref, draftsHref }: Props) {
         />
       </label>
 
+      {formError && (
+        <p role="alert" className="mb-3 text-b4 font-bold text-red-200">
+          {formError}
+        </p>
+      )}
+
       <div className="sticky bottom-5 mt-auto flex justify-end gap-[9px]">
-        {/* Only when continuing a draft */}
         {form.draftId && (
           <Button
             variant="outline"
-            onClick={() => {
-              discard();
-              router.push(draftsHref);
-            }}
+            onClick={handleDiscardDraft}
             className="flex-1 justify-center text-red-200! @md:w-[188px] @md:flex-none"
           >
             Hapus Draft
@@ -224,18 +341,16 @@ export default function BuatForm({ type, detailHref, draftsHref }: Props) {
         )}
         <Button
           variant="outline"
-          onClick={() => {
-            save();
-            router.push(draftsHref);
-          }}
+          disabled={savingDraft}
+          onClick={handleSaveDraft}
           className="flex-1 justify-center @md:w-[188px] @md:flex-none"
         >
-          Simpan Draft
+          {savingDraft ? "Menyimpan..." : "Simpan Draft"}
         </Button>
-        {/* Shows the analysis pop-up, then opens the dummy exam until the backend creates one; a continued draft is removed */}
         <Button
           variant="neutral"
-          onClick={() => setAnalyzing(true)}
+          disabled={analyzing}
+          onClick={handleAnalyze}
           className="flex-1 justify-center @md:w-[188px] @md:flex-none"
         >
           Mulai Analisis
@@ -243,11 +358,12 @@ export default function BuatForm({ type, detailHref, draftsHref }: Props) {
       </div>
 
       {analyzing && (
-        <AnalysisProgress
-          onDone={() => {
-            discard();
-            setAnalyzing(false); // pages stay mounted in the background, so close it before leaving
-            router.push(detailHref);
+        <AnalysisModal
+          progress={progress}
+          error={modalError}
+          onClose={() => {
+            setAnalyzing(false);
+            setModalError(null);
           }}
         />
       )}

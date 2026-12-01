@@ -1,0 +1,55 @@
+{
+  "model_name": "resnet50",
+  "version": "1.0.0",
+  "framework": "PyTorch",
+  "input_size": [
+    224,
+    224
+  ],
+  "channels": 3,
+  "classes": [
+    "NORMAL",
+    "PNEUMONIA"
+  ],
+  "positive_class": "PNEUMONIA",
+  "screening_threshold": 0.5,
+  "normalization": {
+    "mean": [
+      0.485,
+      0.456,
+      0.406
+    ],
+    "std": [
+      0.229,
+      0.224,
+      0.225
+    ]
+  },
+  "dataset": {
+    "source": "Chest X-Ray Pneumonia (patient-ID & MD5 anti-leakage)",
+    "dropped_overlap_count": 551,
+    "train_count": 3993,
+    "val_count": 666,
+    "test_count": 624
+  },
+  "test_metrics": {
+    "accuracy": 0.9183,
+    "macro_f1": 0.909,
+    "weighted_f1": 0.9163,
+    "pneumonia_f1": 0.938,
+    "normal_f1": 0.88,
+    "pneumonia_precision": 0.8915,
+    "pneumonia_recall": 0.9897,
+    "roc_auc": 0.9774,
+    "confusion_matrix": [
+      [
+        187,
+        47
+      ],
+      [
+        4,
+        386
+      ]
+    ]
+  }
+}

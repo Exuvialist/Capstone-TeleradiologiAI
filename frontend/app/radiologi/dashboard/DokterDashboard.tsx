@@ -46,57 +46,21 @@ function CountUp({ to, duration = 500 }: { to: number; duration?: number }) {
   return <>{count.toLocaleString('id-ID')}</>
 }
 
-// Constants matching dokter-radiologi.html
-const MAX = '2026-10-19'
+// Constants and real exam aggregation
 const MIN = '2024-01-01'
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des']
 const CN = ['Tumor Otak', 'Kanker Tulang', 'Pneumonia']
+const SLUGS = ['tumor-otak', 'kanker-tulang', 'pneumonia'] as const
 const CC = ['var(--tertiary-600)', 'var(--primary-600)', 'var(--quaternary-600)']
 
-const FIX: Record<string, [number, number, number]> = {
-  '2026-10-13': [3, 3, 5],
-  '2026-10-14': [4, 2, 6],
-  '2026-10-15': [2, 4, 4],
-  '2026-10-16': [5, 3, 7],
-  '2026-10-17': [4, 5, 6],
-  '2026-10-18': [6, 3, 8],
-  '2026-10-19': [6, 5, 9],
-}
-
-const PRESET: Record<string, [string, string]> = {
-  Harian: ['2026-10-13', MAX],
-  Bulanan: ['2025-11-01', MAX],
-  Tahunan: [MIN, MAX],
-}
+const U = (d: string) => Date.parse(d + 'T00:00:00Z')
+const ymd = (t: number) => new Date(t).toISOString().slice(0, 10)
+const shiftYmd = (d: string, days: number) => ymd(U(d) + days * 864e5)
 
 const PLBL: Record<string, string> = {
   Harian: 'Harian (7 Hari)',
   Bulanan: 'Bulanan (12 Bulan)',
   Tahunan: 'Tahunan',
-}
-
-const RP: Record<string, [string, string]> = {
-  '7 hari terakhir': ['2026-10-13', MAX],
-  '30 hari terakhir': ['2026-09-20', MAX],
-  'Bulan ini': ['2026-10-01', MAX],
-  'Tahun ini': ['2026-01-01', MAX],
-  'Semua data': [MIN, MAX],
-}
-
-const U = (d: string) => Date.parse(d + 'T00:00:00Z')
-const ymd = (t: number) => new Date(t).toISOString().slice(0, 10)
-
-const hash = (x: string) => {
-  let h = 7
-  for (let i = 0; i < x.length; i++) {
-    h = ((h * 31) + x.charCodeAt(i)) >>> 0
-  }
-  return h
-}
-
-const dayVals = (d: string): [number, number, number] => {
-  if (FIX[d]) return FIX[d]
-  return [hash(d + '0') % 7, hash(d + '1') % 7, hash(d + '2') % 7]
 }
 
 const dmy = (d: string, y = false) => {
@@ -113,7 +77,7 @@ function rangeLabel(a: string, b: string) {
   return `${dmy(a, true)} – ${dmy(b, true)}`
 }
 
-function computeStats(a: string, b: string) {
+function computeStats(a: string, b: string, exams: Exam[]) {
   const days: string[] = []
   for (let t = U(a); t <= U(b); t += 864e5) {
     days.push(ymd(t))
@@ -123,44 +87,67 @@ function computeStats(a: string, b: string) {
   const lab = (k: string) => (k.length === 10 ? dmy(k) : k.length === 7 ? MON[+k.slice(5) - 1] + ' ' + k.slice(2, 4) : k)
 
   const g = new Map<string, [number, number, number]>()
-  const tot: [number, number, number] = [0, 0, 0]
-
   days.forEach((d) => {
     const k = key(d)
-    const v = dayVals(d)
     if (!g.has(k)) g.set(k, [0, 0, 0])
-    const current = g.get(k)!
-    v.forEach((x, j) => {
-      current[j] += x
-      tot[j] += x
-    })
   })
 
-  const last = dayVals(b)
+  const tot: [number, number, number] = [0, 0, 0]
+  let lastTotal = 0
+  exams.forEach((e) => {
+    if (e.submittedAt < a || e.submittedAt > b) return
+    const idx = SLUGS.indexOf(e.type as (typeof SLUGS)[number])
+    if (idx === -1) return
+    const k = key(e.submittedAt)
+    const bucket = g.get(k)
+    if (bucket) bucket[idx] += 1
+    tot[idx] += 1
+    if (e.submittedAt === b) lastTotal += 1
+  })
+
   return {
     n,
     buckets: Array.from(g.entries()).map(([k, v]) => ({ l: lab(k), v })),
     tot,
     total: tot[0] + tot[1] + tot[2],
-    lastTotal: last[0] + last[1] + last[2],
+    lastTotal,
   }
 }
 
-export default function DokterDashboard() {
+export default function DokterDashboard({ initialToday }: { initialToday: string }) {
   const router = useRouter()
   const { addToast } = useToast()
   const exams = useRadiologistExams()
+  const today = initialToday
+  const PRESET = useMemo<Record<string, [string, string]>>(
+    () => ({
+      Harian: [shiftYmd(today, -6), today],
+      Bulanan: [`${today.slice(0, 4)}-01-01`, today],
+      Tahunan: [MIN, today],
+    }),
+    [today],
+  )
+  const RP = useMemo<Record<string, [string, string]>>(
+    () => ({
+      '7 hari terakhir': [shiftYmd(today, -6), today],
+      '30 hari terakhir': [shiftYmd(today, -29), today],
+      'Bulan ini': [`${today.slice(0, 7)}-01`, today],
+      'Tahun ini': [`${today.slice(0, 4)}-01-01`, today],
+      'Semua data': [MIN, today],
+    }),
+    [today],
+  )
 
   const [mode, setMode] = useState<string>('Harian')
-  const [range, setRange] = useState<[string, string]>(['2026-10-13', MAX])
+  const [range, setRange] = useState<[string, string]>(() => [shiftYmd(today, -6), today])
   const [showPop, setShowPop] = useState(false)
-  const [d1, setD1] = useState('2026-10-13')
-  const [d2, setD2] = useState(MAX)
+  const [d1, setD1] = useState(() => shiftYmd(today, -6))
+  const [d2, setD2] = useState(today)
   const [dErr, setDErr] = useState('')
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null)
   const [animKey, setAnimKey] = useState(0)
 
-  const s = useMemo(() => computeStats(range[0], range[1]), [range])
+  const s = useMemo(() => computeStats(range[0], range[1], exams), [range, exams])
   const mx = useMemo(() => Math.max(1, ...s.buckets.flatMap((x) => x.v)), [s])
 
   // Memberikan ruang kepala (headroom ~45%) pada skala grafik agar bar tidak menjulang hingga batas atas,
@@ -228,8 +215,8 @@ export default function DokterDashboard() {
       setDErr('Tanggal awal tidak boleh setelah tanggal akhir.')
       return
     }
-    if (d1 < MIN || d2 > MAX) {
-      setDErr(`Data tersedia ${dmy(MIN, true)} – ${dmy(MAX, true)}.`)
+    if (d1 < MIN || d2 > today) {
+      setDErr(`Data tersedia ${dmy(MIN, true)} – ${dmy(today, true)}.`)
       return
     }
     setDErr('')
@@ -352,7 +339,7 @@ export default function DokterDashboard() {
                     type="date"
                     id="d1"
                     min={MIN}
-                    max={MAX}
+                    max={today}
                     value={d1}
                     onChange={(e) => setD1(e.target.value)}
                   />
@@ -363,7 +350,7 @@ export default function DokterDashboard() {
                     type="date"
                     id="d2"
                     min={MIN}
-                    max={MAX}
+                    max={today}
                     value={d2}
                     onChange={(e) => setD2(e.target.value)}
                   />

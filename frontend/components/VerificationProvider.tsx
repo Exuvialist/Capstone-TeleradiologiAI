@@ -1,28 +1,89 @@
 "use client";
 
-import { createContext, useContext, useState, type ReactNode } from "react";
-import { radiologistExams, type Exam } from "@/data/mock";
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import type { Exam } from "@/data/mock";
+import { mapBackendExamToUi, parseExamId, type BackendExam } from "@/lib/mappers";
 
-// Verifications made in this browser by the radiologist (there's no backend yet), so they reset on refresh.
-// Only the Radiologi pages see them.
-type Verdict = Pick<Exam, "verifiedAt" | "verdictPositive" | "note">;
+type VerifyPayload = {
+  decision: "accept" | "reject" | "modify";
+  finalResult: boolean;
+  notes: string;
+};
 
 const VerificationContext = createContext<{
-  verdicts: Record<string, Verdict>;
-  verify: (examId: string, verdict: Verdict) => void;
-}>({ verdicts: {}, verify: () => {} });
+  exams: Exam[];
+  loading: boolean;
+  refresh: () => Promise<void>;
+  verify: (examId: string, payload: VerifyPayload) => Promise<void>;
+}>({
+  exams: [],
+  loading: true,
+  refresh: async () => {},
+  verify: async () => {},
+});
 
 export function VerificationProvider({ children }: { children: ReactNode }) {
-  const [verdicts, setVerdicts] = useState<Record<string, Verdict>>({});
-  const verify = (examId: string, verdict: Verdict) => setVerdicts((current) => ({ ...current, [examId]: verdict }));
+  const [exams, setExams] = useState<Exam[]>([]);
+  const [loading, setLoading] = useState(true);
 
-  return <VerificationContext value={{ verdicts, verify }}>{children}</VerificationContext>;
+  const refresh = useCallback(async () => {
+    try {
+      const res = await fetch("/api/backend/radiologist/worklist", { cache: "no-store" });
+      if (res.ok) {
+        const list = (await res.json()) as BackendExam[];
+        setExams(list.map(mapBackendExamToUi));
+      }
+    } catch {
+      // Abaikan gangguan sementara
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/backend/radiologist/worklist", { cache: "no-store" })
+      .then((res) => (res.ok ? (res.json() as Promise<BackendExam[]>) : null))
+      .then((list) => {
+        if (!cancelled && list) setExams(list.map(mapBackendExamToUi));
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const verify = useCallback(async (examId: string, payload: VerifyPayload) => {
+    const numericId = parseExamId(examId);
+    const res = await fetch(`/api/backend/radiologist/examinations/${numericId}/verify`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        decision: payload.decision,
+        final_result: payload.finalResult ? "positive" : "negative",
+        notes: payload.notes,
+      }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(typeof body.detail === "string" ? body.detail : "Gagal menyimpan hasil verifikasi");
+    }
+    const updated = mapBackendExamToUi(body as BackendExam);
+    setExams((current) => current.map((e) => (e.id === updated.id ? updated : e)));
+  }, []);
+
+  return (
+    <VerificationContext value={{ exams, loading, refresh, verify }}>
+      {children}
+    </VerificationContext>
+  );
 }
 
 export const useVerification = () => useContext(VerificationContext);
 
-// The radiologist's cases with this browser's verifications applied.
 export function useRadiologistExams() {
-  const { verdicts } = useVerification();
-  return radiologistExams.map((e) => ({ ...e, ...verdicts[e.id] }));
+  return useContext(VerificationContext).exams;
 }
